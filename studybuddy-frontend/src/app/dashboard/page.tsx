@@ -6,6 +6,7 @@ import { FiPlus, FiTrash2, FiLogOut, FiFileText, FiFile, FiX } from 'react-icons
 import { AiOutlineFileImage } from 'react-icons/ai'
 import { formatDistanceToNow, parseISO, isPast } from 'date-fns'
 import { useRouter } from 'next/navigation'
+import Sidebar from '@/components/Sidebar'
 
 type Project = {
   id: string
@@ -22,6 +23,8 @@ type ProjectFile = {
   type: string
 }
 
+const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000'
+
 function StudyEnvironmentModal({
   project,
   onClose,
@@ -33,36 +36,63 @@ function StudyEnvironmentModal({
   const [customPrompt, setCustomPrompt] = useState('')
   const [loading, setLoading] = useState(false)
   const [aiResult, setAiResult] = useState<string | null>(null)
+  const [modalError, setModalError] = useState<string | null>(null) // <-- NEW
   const router = useRouter()
 
   const options = [
     { value: 'flashcards', label: 'Make flashcards' },
     { value: 'summarize', label: 'Summarize' },
-    { value: 'quiz', label: 'Quiz me' },
+    { value: 'quiz', label: 'Quiz me' }, // value must be 'quiz'
     { value: 'other', label: 'Other (custom prompt)' }
   ]
 
   const handleSendToAI = async () => {
     setLoading(true)
     setAiResult(null)
-    const res = await fetch('http://localhost:8000/api/ai-study', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        projectId: project.id,
-        files: project.files.map(f => f.url),
-        option: selectedOption,
-        customPrompt,
-      }),
-    })
-    const data = await res.json()
-    setLoading(false)
-    // Expect your backend to return { sessionId: '...' }
-    if (data.sessionId) {
-      router.push(`/study/${selectedOption}/${data.sessionId}`)
-    } else {
-      setAiResult(data.result || 'Something went wrong.')
+    setModalError(null)
+
+    // 1. Try to fetch existing session for this project and selected mode
+    try {
+      if (selectedOption !== 'other') {
+        const sessionResp = await fetch(
+          `${BACKEND_URL}/api/study-session/${selectedOption}?projectId=${project.id}`
+        )
+        if (sessionResp.ok) {
+          const existingSession = await sessionResp.json()
+          router.push(`/study/${selectedOption}/${existingSession.id}`)
+          return
+        }
+      }
+    } catch (e) {
+      // Ignore, will try to generate below
     }
+
+    // 2. If not found, call ai-study to create a new session
+    try {
+      const body = {
+        projectId: project.id,
+        files: project.files.map((f: any) => f.url),
+        option: selectedOption, // <-- use selectedOption, not 'quiz'
+        ...(selectedOption === 'other' ? { customPrompt } : {})
+      }
+      const resp = await fetch(`${BACKEND_URL}/api/ai-study`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      if (!resp.ok) {
+        setModalError('Failed to generate study session')
+        setLoading(false)
+        return
+      }
+      const data = await resp.json()
+      // Redirect to the selected study mode page
+      let mode = selectedOption === 'other' ? 'custom' : selectedOption
+      router.push(`/study/${mode}/${data.sessionId}`)
+    } catch (err: any) {
+      setModalError('Failed to generate study session')
+    }
+    setLoading(false)
   }
 
   return (
@@ -122,6 +152,7 @@ function StudyEnvironmentModal({
             <pre className="whitespace-pre-wrap text-gray-100">{aiResult}</pre>
           </div>
         )}
+        {modalError && <div className="text-red-500 mt-4">{modalError}</div>}
       </div>
     </div>
   )
@@ -249,65 +280,71 @@ export default function DashboardPage() {
   }
 
   return (
-    <section className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-br from-[#18181b] via-[#232336] to-[#11111a] px-4 py-12">
-      <main className="w-full max-w-3xl bg-[#232336]/90 rounded-3xl shadow-xl p-8 flex flex-col gap-8 border border-[#2d2d44] backdrop-blur-md">
-        <header className="flex items-center justify-between mb-6">
-          <h1 className="text-2xl font-bold text-white">My Projects</h1>
-          <div className="flex gap-2">
-            <button
-              onClick={() => setModalOpen(true)}
-              className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-400 px-4 py-2 rounded-full text-gray-900 font-semibold transition shadow"
-            >
-              <FiPlus /> New
-            </button>
-            <button
-              onClick={handleLogout}
-              className="flex items-center gap-2 bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded-full text-gray-200 font-semibold transition shadow"
-            >
-              <FiLogOut /> Logout
-            </button>
-          </div>
-        </header>
-        {loading ? (
-          <div className="text-center text-gray-400 py-20">Loading...</div>
-        ) : projects.length === 0 ? (
-          <div className="text-center text-gray-400 py-20">
-            No projects found. Create one to get started!
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {projects.map(p => (
-              <ProjectCard
-                key={p.id}
-                project={p}
-                onDelete={handleDelete}
-                onClick={setSelectedProject}
+    <div className="flex min-h-screen">
+      {/* Always show study menu in Sidebar if study environment is open or if on a study session route */}
+      <Sidebar forceStudyMenu={showStudyEnv || typeof window !== 'undefined' && window.location.pathname.startsWith('/study/')} />
+      <main className="flex-1">
+        <section className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-br from-[#18181b] via-[#232336] to-[#11111a] px-4 py-12">
+          <main className="w-full max-w-3xl bg-[#232336]/90 rounded-3xl shadow-xl p-8 flex flex-col gap-8 border border-[#2d2d44] backdrop-blur-md">
+            <header className="flex items-center justify-between mb-6">
+              <h1 className="text-2xl font-bold text-white">My Projects</h1>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => setModalOpen(true)}
+                  className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-400 px-4 py-2 rounded-full text-gray-900 font-semibold transition shadow"
+                >
+                  <FiPlus /> New
+                </button>
+                <button
+                  onClick={handleLogout}
+                  className="flex items-center gap-2 bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded-full text-gray-200 font-semibold transition shadow"
+                >
+                  <FiLogOut /> Logout
+                </button>
+              </div>
+            </header>
+            {loading ? (
+              <div className="text-center text-gray-400 py-20">Loading...</div>
+            ) : projects.length === 0 ? (
+              <div className="text-center text-gray-400 py-20">
+                No projects found. Create one to get started!
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {projects.map(p => (
+                  <ProjectCard
+                    key={p.id}
+                    project={p}
+                    onDelete={handleDelete}
+                    onClick={setSelectedProject}
+                  />
+                ))}
+              </div>
+            )}
+            {modalOpen && (
+              <NewProjectModal
+                onClose={() => setModalOpen(false)}
+                onSave={handleSaveProject}
+                error={error}
               />
-            ))}
-          </div>
-        )}
-        {modalOpen && (
-          <NewProjectModal
-            onClose={() => setModalOpen(false)}
-            onSave={handleSaveProject}
-            error={error}
-          />
-        )}
-        {selectedProject && !showStudyEnv && (
-          <ProjectDetailsModal
-            project={selectedProject}
-            onClose={() => setSelectedProject(null)}
-            onStartWorking={handleStartWorking}
-          />
-        )}
-        {showStudyEnv && selectedProject && (
-          <StudyEnvironmentModal
-            project={selectedProject}
-            onClose={() => setShowStudyEnv(false)}
-          />
-        )}
+            )}
+            {selectedProject && !showStudyEnv && (
+              <ProjectDetailsModal
+                project={selectedProject}
+                onClose={() => setSelectedProject(null)}
+                onStartWorking={handleStartWorking}
+              />
+            )}
+            {showStudyEnv && selectedProject && (
+              <StudyEnvironmentModal
+                project={selectedProject}
+                onClose={() => setShowStudyEnv(false)}
+              />
+            )}
+          </main>
+        </section>
       </main>
-    </section>
+    </div>
   )
 }
 

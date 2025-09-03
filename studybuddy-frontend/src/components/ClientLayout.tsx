@@ -5,7 +5,8 @@ import { usePathname } from "next/navigation"
 
 export default function ClientLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
-  const hideNavbar = pathname.startsWith("/chat")
+  // Hide Navbar for all /study/* pages and /chat
+  const hideNavbar = pathname.startsWith("/chat") || pathname.startsWith("/study/")
 
   return (
     <>

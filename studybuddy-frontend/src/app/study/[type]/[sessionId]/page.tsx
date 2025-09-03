@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
+import ReactMarkdown from 'react-markdown'
+import QuizSidebar from '@/components/QuizSidebar'
 
 type QuizQuestion = {
   question: string
@@ -52,129 +54,134 @@ export default function StudySessionPage() {
     fetchData()
   }, [sessionId])
 
-  if (loading) return <div className="min-h-screen flex items-center justify-center text-xl">Loading...</div>
-  if (error) return <div className="min-h-screen flex items-center justify-center text-red-400">{error}</div>
-  if (!data) return <div className="min-h-screen flex items-center justify-center">No data found.</div>
-
-  let questions: QuizQuestion[] = []
-
-  if (Array.isArray(data.questions)) {
-    questions = data.questions
-  } else if (data.result && typeof data.result.text === 'string') {
-    questions = parseQuizMarkdown(data.result.text)
+  // Move these above the if returns!
+  let questions: QuizQuestion[] = [];
+  if (data && Array.isArray(data.questions)) {
+    questions = data.questions;
+  } else if (data && data.result && typeof data.result.text === 'string') {
+    questions = parseQuizMarkdown(data.result.text);
   }
+  const flashcards = data && Array.isArray(data.flashcards) ? data.flashcards : [];
 
-  const flashcards = Array.isArray(data.flashcards) ? data.flashcards : []
+  if (loading) return (<div className="min-h-screen flex items-center justify-center text-xl">Loading...</div>);
+  if (error) return (<div className="min-h-screen flex items-center justify-center text-red-400">{error}</div>);
+  if (!data) return (<div className="min-h-screen flex items-center justify-center">No data found.</div>);
 
   return (
-    <div className="min-h-screen bg-[#18181b] text-gray-100 flex flex-col items-center justify-center p-8">
-      <h1 className="text-3xl font-bold mb-6 text-emerald-400">{data.title || type.toUpperCase()}</h1>
-      {type === 'quiz' && questions.length > 0 && (
-        <div className="w-full max-w-xl bg-[#232336] rounded-xl p-8 shadow-lg">
-          <div className="mb-4 font-semibold text-lg">
-            Question {current + 1} of {questions.length}
-          </div>
-          <div className="mb-6 text-xl">{questions[current].question}</div>
-          <ul className="mb-6 space-y-3">
-            {questions[current].options.length === 0 ? (
-              <li className="text-red-400">No options found for this question.</li>
+    <div className="min-h-screen bg-[#18181b] text-gray-100 flex">
+      {/* Always show QuizSidebar for all study modes */}
+      <QuizSidebar />
+      <div className="flex-1 flex flex-col items-center justify-center p-8">
+        <h1 className="text-3xl font-bold mb-6 text-emerald-400">{data.title || type.toUpperCase()}</h1>
+        {type === 'quiz' && questions.length > 0 && (
+          <div className="w-full max-w-xl bg-[#232336] rounded-xl p-8 shadow-lg">
+            <div className="mb-4 font-semibold text-lg">
+              Question {current + 1} of {questions.length}
+            </div>
+            <div className="mb-6 text-xl">{questions[current].question}</div>
+            <ul className="mb-6 space-y-3">
+              {questions[current].options.length === 0 ? (
+                <li className="text-red-400">No options found for this question.</li>
+              ) : (
+                questions[current].options.map((opt, idx) => (
+                  <li key={idx}>
+                    <button
+                      className={`w-full text-left px-4 py-2 rounded transition
+                        ${selected === idx
+                          ? showAnswer
+                            ? idx === getCorrectOptionIndex(questions[current])
+                              ? 'bg-emerald-500 text-white'
+                              : 'bg-red-500 text-white'
+                            : 'bg-emerald-700'
+                          : 'bg-[#18181b] hover:bg-emerald-900'}`}
+                      disabled={showAnswer}
+                      onClick={() => setSelected(idx)}
+                    >
+                      {opt}
+                    </button>
+                  </li>
+                ))
+              )}
+            </ul>
+            {!showAnswer ? (
+              <button
+                className="px-6 py-2 bg-emerald-500 text-white rounded font-semibold"
+                disabled={selected === null}
+                onClick={() => setShowAnswer(true)}
+              >
+                Check Answer
+              </button>
             ) : (
-              questions[current].options.map((opt, idx) => (
-                <li key={idx}>
-                  <button
-                    className={`w-full text-left px-4 py-2 rounded transition
-                      ${selected === idx
-                        ? showAnswer
-                          ? idx === getCorrectOptionIndex(questions[current])
-                            ? 'bg-emerald-500 text-white'
-                            : 'bg-red-500 text-white'
-                          : 'bg-emerald-700'
-                        : 'bg-[#18181b] hover:bg-emerald-900'}`}
-                    disabled={showAnswer}
-                    onClick={() => setSelected(idx)}
-                  >
-                    {opt}
-                  </button>
-                </li>
-              ))
+              <div className="flex justify-between items-center">
+                <span>
+                  {selected === getCorrectOptionIndex(questions[current])
+                    ? <span className="text-emerald-400 font-bold">Correct!</span>
+                    : <span className="text-red-400 font-bold">Incorrect.</span>
+                  }
+                  {' '}Answer: <span className="font-semibold">{questions[current].answer}</span>
+                </span>
+                <button
+                  className="ml-4 px-4 py-2 bg-emerald-700 text-white rounded"
+                  onClick={() => {
+                    setShowAnswer(false);
+                    setSelected(null);
+                    setCurrent(c => Math.min(c + 1, questions.length - 1));
+                  }}
+                  disabled={current === questions.length - 1}
+                >
+                  Next
+                </button>
+              </div>
             )}
-          </ul>
-          {!showAnswer ? (
+          </div>
+        )}
+        {type === 'flashcards' && flashcards.length > 0 && (
+          <div className="w-full max-w-xl bg-[#232336] rounded-xl p-8 shadow-lg flex flex-col items-center">
+            <div className="mb-4 font-semibold text-lg">
+              Flashcard {current + 1} of {flashcards.length}
+            </div>
+            <div className="mb-6 text-xl">{showAnswer ? flashcards[current].back : flashcards[current].front}</div>
             <button
               className="px-6 py-2 bg-emerald-500 text-white rounded font-semibold"
-              disabled={selected === null}
-              onClick={() => setShowAnswer(true)}
+              onClick={() => setShowAnswer(a => !a)}
             >
-              Check Answer
+              {showAnswer ? 'Show Question' : 'Show Answer'}
             </button>
-          ) : (
-            <div className="flex justify-between items-center">
-              <span>
-                {selected === getCorrectOptionIndex(questions[current])
-                  ? <span className="text-emerald-400 font-bold">Correct!</span>
-                  : <span className="text-red-400 font-bold">Incorrect.</span>
-                }
-                {' '}Answer: <span className="font-semibold">{questions[current].answer}</span>
-              </span>
+            <div className="mt-4 flex gap-2">
               <button
-                className="ml-4 px-4 py-2 bg-emerald-700 text-white rounded"
+                className="px-4 py-2 bg-emerald-700 text-white rounded"
                 onClick={() => {
-                  setShowAnswer(false)
-                  setSelected(null)
-                  setCurrent(c => Math.min(c + 1, questions.length - 1))
+                  setShowAnswer(false);
+                  setCurrent(c => Math.max(c - 1, 0));
                 }}
-                disabled={current === questions.length - 1}
+                disabled={current === 0}
+              >
+                Previous
+              </button>
+              <button
+                className="px-4 py-2 bg-emerald-700 text-white rounded"
+                onClick={() => {
+                  setShowAnswer(false);
+                  setCurrent(c => Math.min(c + 1, flashcards.length - 1));
+                }}
+                disabled={current === flashcards.length - 1}
               >
                 Next
               </button>
             </div>
-          )}
-        </div>
-      )}
-      {type === 'flashcards' && flashcards.length > 0 && (
-        <div className="w-full max-w-xl bg-[#232336] rounded-xl p-8 shadow-lg flex flex-col items-center">
-          <div className="mb-4 font-semibold text-lg">
-            Flashcard {current + 1} of {flashcards.length}
           </div>
-          <div className="mb-6 text-xl">{showAnswer ? flashcards[current].back : flashcards[current].front}</div>
-          <button
-            className="px-6 py-2 bg-emerald-500 text-white rounded font-semibold"
-            onClick={() => setShowAnswer(a => !a)}
-          >
-            {showAnswer ? 'Show Question' : 'Show Answer'}
-          </button>
-          <div className="mt-4 flex gap-2">
-            <button
-              className="px-4 py-2 bg-emerald-700 text-white rounded"
-              onClick={() => {
-                setShowAnswer(false)
-                setCurrent(c => Math.max(c - 1, 0))
-              }}
-              disabled={current === 0}
-            >
-              Previous
-            </button>
-            <button
-              className="px-4 py-2 bg-emerald-700 text-white rounded"
-              onClick={() => {
-                setShowAnswer(false)
-                setCurrent(c => Math.min(c + 1, flashcards.length - 1))
-              }}
-              disabled={current === flashcards.length - 1}
-            >
-              Next
-            </button>
+        )}
+        {type === 'summarize' && (data.summary || (data.result && data.result.text)) && (
+          <div className="w-full max-w-2xl bg-[#232336] rounded-xl p-8 shadow-lg">
+            <h2 className="text-xl font-bold mb-4 text-emerald-400">Summary</h2>
+            <div className="prose prose-invert prose-emerald max-w-none">
+              <ReactMarkdown>{data.summary || (data.result && data.result.text) || ''}</ReactMarkdown>
+            </div>
           </div>
-        </div>
-      )}
-      {type === 'summarize' && data.summary && (
-        <div className="w-full max-w-2xl bg-[#232336] rounded-xl p-8 shadow-lg">
-          <h2 className="text-xl font-bold mb-4 text-emerald-400">Summary</h2>
-          <p className="text-lg">{data.summary}</p>
-        </div>
-      )}
+        )}
+      </div>
     </div>
-  )
+  );
 }
 
 // Parser for your markdown format
